@@ -143,8 +143,10 @@ def cli():
             highlight=False,
         )
         actions = questionary.checkbox(
-            "Select one or more options:", choices=ACTION_CHOICES
+            "Select one or more options:", choices=ACTION_CHOICES + ["Quit"]
         ).ask()
+        if not actions or "Quit" in actions:
+            return
 
     if not resources:
         console.print(
@@ -153,8 +155,10 @@ def cli():
             highlight=False,
         )
         resources = questionary.checkbox(
-            "Select one or more options:", choices=RESOURCE_CHOICES + [ALL_KEY]
+            "Select one or more options:", choices=RESOURCE_CHOICES + [ALL_KEY, "Quit"]
         ).ask()
+        if not resources or "Quit" in resources:
+            return
 
     if ALL_KEY in resources:
         resources = RESOURCE_CHOICES
