@@ -1,4 +1,5 @@
 import os
+from functools import cache
 import sys
 from typing import List
 from github import Github, GithubException
@@ -23,41 +24,46 @@ from .const import (
 )
 from .cache import create_entry, load_cache, save_cache
 
-# Search upward from the working directory rather than relative to this file.
-# A __file__-relative path resolved to src/.env, which never exists, and would
-# point into site-packages once the package is pip-installed.
-load_dotenv(find_dotenv(usecwd=True))
 
-config_path = Path(user_config_dir("oss-stats", appauthor=False)) / "config.toml"
-config = None
-try:
-    with open(config_path, "rb") as f:
-        config = tomllib.load(f)
-except FileNotFoundError:
-    Path(user_config_dir("oss-stats", appauthor=False)).mkdir(
-        parents=True, exist_ok=True
-    )
-    with open(config_path, "wb") as f:
-        tomli_w.dump({"github_token": ""}, f)
-    config = {}
+@cache
+def _get_repositories():
+    """Initialize credentials and the GitHub client only on the first fetch."""
+    # Search upward from the working directory rather than relative to this file.
+    # A __file__-relative path resolved to src/.env, which never exists, and would
+    # point into site-packages once the package is pip-installed.
+    load_dotenv(find_dotenv(usecwd=True))
 
-token = os.getenv("GITHUB_TOKEN") or config.get("github_token")
+    config_path = Path(user_config_dir("oss-stats", appauthor=False)) / "config.toml"
+    config = None
+    try:
+        with open(config_path, "rb") as f:
+            config = tomllib.load(f)
+    except FileNotFoundError:
+        Path(user_config_dir("oss-stats", appauthor=False)).mkdir(
+            parents=True, exist_ok=True
+        )
+        with open(config_path, "wb") as f:
+            tomli_w.dump({"github_token": ""}, f)
+        config = {}
+
+    token = os.getenv("GITHUB_TOKEN") or config.get("github_token")
+
+    if not token:
+        error(
+            f'The [code] GITHUB_TOKEN [/] environment variable or config variable [code] github_token [/] in "{config_path}" is unset!'
+        )
+        sys.exit(1)
+
+    gh = Github(token)
+    org = "acmcsufoss"
+
+    try:
+        return gh.get_organization(org).get_repos(sort="updated")
+    except GithubException as e:
+        error(f"GitHub API: {e.data.get('message', str(e))}")
+        sys.exit(1)
 
 
-if not token:
-    error(
-        f'The [code] GITHUB_TOKEN [/] environment variable or config variable [code] github_token [/] in "{config_path}" is unset!'
-    )
-    sys.exit(1)
-
-gh = Github(token)
-org = "acmcsufoss"
-
-try:
-    repos = gh.get_organization(org).get_repos(sort="updated")
-except GithubException as e:
-    error(f"GitHub API: {e.data.get('message', str(e))}")
-    sys.exit(1)
 STALE_AFTER_DAYS = 90
 
 
@@ -148,6 +154,7 @@ def fetch_res(res: str):
     cache = load_cache()
     result = {}
 
+    repos = _get_repositories()
     with alive_bar(repos.totalCount) as bar:
         for repo in repos:
             try:
